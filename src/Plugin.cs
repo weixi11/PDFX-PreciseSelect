@@ -104,17 +104,17 @@ namespace PreciseSelect
         public uint version
         {
             get {
-                return (1U << 16) | 0U;
+                return (1U << 16) | 1U;
             }
         }
         public void ImportAdditionalData(IAFS_Name a, IAFS_Name b) {}
         public void ExportAdditionalData(IAFS_Name a, IAFS_Name b) {}
         public void ResetSettings(uint flags) {}
-        public void ShowPrefsDlg(ulong parent) { Toggle(); }
+        public void ShowPrefsDlg(ulong parent) { ShowUpdates(); }
         public void RegisterExts()
         {
             var manager = ((IUIX_Inst)Instance.GetExtension("UIX")).get_CmdManager();
-            command = manager.CreateNewCmd("cmd.preciseSelect.toggle", Name, this, null, Description, 0);
+            command = manager.CreateNewCmd("cmd.preciseSelect.toggle", Name, this, null, Description + " Shift + 单击检查更新。", 0);
             RegisterSelection();
         }
         public void FinalizeRegistering() {}
@@ -123,7 +123,7 @@ namespace PreciseSelect
             timer = new Timer { Interval = 510 };
             timer.Tick += Tick;
             timer.Start();
-            Log("Version 1.0.0 Init OK");
+            Log("Version " + UpdateService.VersionText + " Init OK");
         }
         internal IPXV_Document Current
         {
@@ -160,6 +160,7 @@ namespace PreciseSelect
             if (timer != null)
                 timer.Dispose();
             Shutdown();
+            if (updates != null) updates.Dispose();
             try
             {
                 for (uint i = 0; i < Instance.MainFrmCount; i++)
@@ -175,7 +176,7 @@ namespace PreciseSelect
             if (code == (int)UIX_CmdNotifyCodes.UIX_CmdNotify_Exec)
                 try
                 {
-                    Toggle();
+                    if ((Control.ModifierKeys & Keys.Shift) != 0 || Current == null) ShowUpdates(); else Toggle();
                 }
                 catch (Exception ex)
                 {

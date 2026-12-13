@@ -18,7 +18,7 @@ namespace PreciseSelect
             try
             {
                 if (Current == null)
-                    return (int)UIX_CmdItemState.UIX_CmdItemState_Disabled;
+                    return 0; // With no PDF open, the command shows the updater.
                 if (IsActive(Current))
                     return (int)UIX_CmdItemState.UIX_CmdItemState_Checked;
             }
