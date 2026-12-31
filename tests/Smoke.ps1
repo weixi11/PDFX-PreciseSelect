@@ -1,9 +1,16 @@
+param([string]$InteropSource)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $base=(Resolve-Path 'obj/host').Path
-$exe=Join-Path $base PXCEditor.exe
+$exeName=@('PXCEditor.exe','PDFXEdit.exe') | Where-Object { Test-Path -LiteralPath (Join-Path $base $_) } | Select-Object -First 1
+if(!$exeName){throw 'Editor executable not found in obj/host.'}
+$exe=Join-Path $base $exeName
 if(Get-Process PXCEditor -ErrorAction SilentlyContinue){throw 'Close all editors before testing.'}
-& .\build.ps1 -HostTests -EditorDirectory $base
+if($InteropSource){
+    & .\build.ps1 -HostTests -EditorDirectory $base -InteropSource $InteropSource
+}else{
+    & .\build.ps1 -HostTests -EditorDirectory $base
+}
 python tests/fixture.py
 if($LASTEXITCODE){throw 'Fixture failed'}
 Copy-Item -Path obj/probe/* -Destination "$base\Plugins.x64" -Recurse -Force

@@ -200,6 +200,12 @@ namespace PreciseSelect
         void Move(tagPOINT p)
         {
             end = p;
+            // 点选模式不建立矩形：按下后无论移动多远，松开时都只按位置点选最近一条。
+            if (plugin.CurrentMode == SelectionMode.Point)
+            {
+                drag = false;
+                return;
+            }
             int threshold = Math.Max(3, view.Obj.Px96toPx(3));
             bool moved = Math.Abs(end.x - origin.x) >= threshold || Math.Abs(end.y - origin.y) >= threshold;
             bool draw = moved || drag;
@@ -222,7 +228,8 @@ namespace PreciseSelect
                 Cancel();
                 return;
             }
-            var kind = !drag ? ActionKind.Click : end.x < origin.x ? ActionKind.Crossing : ActionKind.Window;
+            bool point = plugin.CurrentMode == SelectionMode.Point;
+            var kind = point || !drag ? ActionKind.Click : end.x < origin.x ? ActionKind.Crossing : ActionKind.Window;
             Point b = ConvertPoint(v, page, end), a = drag ? ConvertPoint(v, page, origin) : b;
             var offset = end;
             offset.x += v.Obj.Px96toPx(4);
@@ -232,7 +239,9 @@ namespace PreciseSelect
             if (plugin.Current == null || plugin.Current.ID != v.Doc.ID || v.Doc.DelayedClose)
                 return;
             var hits = Selection.Find(v, page, q);
-            Selection.Apply(plugin.Instance, v.Doc, hits, ctrl);
+            // 点选模式：单击在已有选区上累加或取消这一条，无需按 Ctrl；单击空白清空，Ctrl+单击空白保留。
+            bool additive = ctrl || (point && hits.Count > 0);
+            Selection.Apply(plugin.Instance, v.Doc, hits, additive);
             v.Redraw();
         }
         public void OnProcessViewEvent(IPXV_PagesView v, IUIX_Event e)

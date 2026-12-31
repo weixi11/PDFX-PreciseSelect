@@ -1,7 +1,11 @@
-param([string]$EditorDirectory)
+param([string]$EditorDirectory,[string]$InteropSource)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
-& .\build.ps1 -Tests -EditorDirectory $EditorDirectory
+if($InteropSource){
+    & .\build.ps1 -Tests -EditorDirectory $EditorDirectory -InteropSource $InteropSource
+}else{
+    & .\build.ps1 -Tests -EditorDirectory $EditorDirectory
+}
 $version=(Get-Content version.txt -Raw).Trim()
 $release=New-Item -ItemType Directory -Path release -Force
 $zip=Join-Path $release.FullName "PreciseSelect-v$version-x64.zip"

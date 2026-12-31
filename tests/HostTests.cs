@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Windows.Forms;
 using PDFXEdit;
 namespace PreciseSelect
 {
@@ -58,14 +59,59 @@ namespace PreciseSelect
             }
             finally { d.Modified = wasModified; }
             CheckSaved();
+            Assert(hotkey != null && hotkey.IsActive, "hotkey hook active");
+            Assert(CurrentHotkey.Equals(HotkeyBinding.Default), "default shortcut Ctrl+Alt+R");
+            Assert(CurrentMode == SelectionMode.Point, "default point selection mode");
             using (var popup = new UpdateDialog(this))
             {
+                updates = popup;
                 popup.Show();
-                popup.Display(new ReleaseInfo {tag_name="v1.0.1",body="已安装当前版本",assets=new[] {
-                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.1-x64.zip",size=53660}}});
+                Assert(popup.DisplayedMode == SelectionMode.Point, "dialog shows point mode by default");
+                popup.Display(new ReleaseInfo {tag_name="v1.0.3",body="已安装当前版本",assets=new[] {
+                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.3-x64.zip",size=53660}}});
                 Assert(!popup.CanInstall, "no downgrade");
-                popup.Display(new ReleaseInfo {tag_name="v1.0.2",body="测试版本说明",assets=new[] {
-                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.2-x64.zip",size=53660}}});
+                Assert(popup.HotkeyButtonText == "Ctrl+Alt+R", "dialog shows default shortcut");
+                popup.BeginHotkeyCapture();
+                Assert(popup.IsCapturingShortcut, "shortcut capture starts");
+                OnHotkeyCaptured(new HotkeyBinding(Keys.F9, Keys.Control | Keys.Shift));
+                hotkey.CancelCapture();
+                Assert(CurrentHotkey.Equals(new HotkeyBinding(Keys.F9, Keys.Control | Keys.Shift)),
+                    "captured shortcut is applied");
+                Assert(hotkey.Binding.Equals(CurrentHotkey), "hook uses captured shortcut");
+                Assert(popup.HotkeyButtonText == "Ctrl+Shift+F9", "dialog shows captured shortcut");
+                Assert(popup.CanClearHotkey, "clear is available");
+                Assert(System.IO.File.Exists(System.IO.Path.Combine(Data, "settings.xml")),
+                    "shortcut is saved");
+                popup.BeginHotkeyCapture();
+                OnHotkeyCaptured(null);
+                Assert(CurrentHotkey.Equals(new HotkeyBinding(Keys.F9, Keys.Control | Keys.Shift)),
+                    "escape keeps shortcut");
+                Assert(popup.HotkeyButtonText == "Ctrl+Shift+F9", "cancelled capture restores label");
+                popup.BeginHotkeyCapture();
+                OnHotkeyCaptured(HotkeyBinding.Empty);
+                hotkey.CancelCapture();
+                Assert(CurrentHotkey.IsEmpty && hotkey.Binding.IsEmpty, "delete clears shortcut");
+                Assert(popup.HotkeyButtonText == "未设置（单击录入）" && !popup.CanClearHotkey,
+                    "cleared shortcut is displayed");
+                Assert(PluginSettings.Load(System.IO.Path.Combine(Data, "settings.xml")).Hotkey.IsEmpty,
+                    "cleared shortcut is saved");
+                popup.BeginHotkeyCapture();
+                OnHotkeyCaptured(HotkeyBinding.Default);
+                hotkey.CancelCapture();
+                Assert(CurrentHotkey.Equals(HotkeyBinding.Default), "shortcut restored to default");
+                popup.SelectMode(SelectionMode.Box);
+                Assert(CurrentMode == SelectionMode.Box && popup.DisplayedMode == SelectionMode.Box,
+                    "box mode selected from dialog");
+                Assert(PluginSettings.Load(System.IO.Path.Combine(Data, "settings.xml")).Mode == SelectionMode.Box,
+                    "box mode is saved");
+                popup.SelectMode(SelectionMode.Point);
+                Assert(CurrentMode == SelectionMode.Point && popup.DisplayedMode == SelectionMode.Point,
+                    "point mode selected from dialog");
+                popup.Display(new ReleaseInfo {tag_name="v1.0.3",body="已安装当前版本",assets=new[] {
+                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.3-x64.zip",size=53660}}});
+                Assert(!popup.CanInstall, "current release is not newer");
+                popup.Display(new ReleaseInfo {tag_name="v1.0.4",body="测试版本说明",assets=new[] {
+                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.4-x64.zip",size=53660}}});
                 Assert(popup.CanInstall,"new release enables update");
                 using(var bmp=new System.Drawing.Bitmap(popup.Width,popup.Height))
                 {
@@ -74,6 +120,9 @@ namespace PreciseSelect
                 }
                 popup.Close();
             }
+            updates = null;
+            ApplyMode(SelectionMode.Box);
+            Assert(CurrentMode == SelectionMode.Box, "box mode enabled for marquee checks");
             var v = d.ActiveView.PagesView;
             v.SetZoom(PXV_ZoomMode.PXV_ZoomMode_FitPage, 100, false);
             var bar = Instance.get_MainFrm(0).View.CmdPaneTop.QABar;
@@ -84,6 +133,10 @@ namespace PreciseSelect
                 Assert(item.FlatIndex == neighbor.FlatIndex + 1, "next to PipeSplit");
             var before = d.Modified;
             var history = d.OperationHistory.Current;
+            OnHotkeyTriggered();
+            Assert(IsActive(d), "hotkey activates tool");
+            OnHotkeyTriggered();
+            Assert(!IsActive(d), "hotkey toggles tool off");
             OnNotify((int)UIX_CmdNotifyCodes.UIX_CmdNotify_Exec, command, item, null, 0);
             Assert(IsActive(d), "active");
             Action<int, double, double, bool> send = (code, x, y, ctrl) =>
@@ -169,6 +222,29 @@ namespace PreciseSelect
             Toggle();
             send(516, 300, 300, false);
             check("a,b,c", "right exit");
+            ApplyMode(SelectionMode.Point);
+            Assert(CurrentMode == SelectionMode.Point, "point mode enabled");
+            Toggle();
+            Assert(IsActive(d), "point mode active");
+            drag(306, 320, 306, 320, false);
+            check("", "point blank clears");
+            drag(300, 300, 300, 300, false);
+            check("b", "point click selects nearest");
+            drag(300, 340, 300, 340, false);
+            check("a,b", "point click accumulates without Ctrl");
+            drag(300, 300, 300, 300, false);
+            check("a", "point click removes selected item");
+            drag(306, 320, 306, 320, false);
+            check("", "point blank clears again");
+            drag(200, 300, 200, 300, false);
+            check("outer", "point click selects outer line");
+            drag(260, 360, 300, 300, false);
+            check("b,outer", "point drag picks only release point");
+            drag(306, 320, 306, 320, true);
+            check("b,outer", "ctrl blank keeps point selection");
+            Toggle();
+            Assert(!IsActive(d), "point mode off");
+            ApplyMode(SelectionMode.Box);
             Toggle();
             var center = new PXC_Point { x = 300, y = 300 };
             var deviceCenter = v.Layout.PagePointToDevicePoint(0, ref center, true);

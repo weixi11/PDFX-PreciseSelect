@@ -43,12 +43,17 @@ internal sealed class UpdateDialog : Form
     readonly Label status;
     readonly TextBox notes;
     readonly Button check, install;
+    readonly Button hotkeyButton, clearHotkeyButton;
+    readonly RadioButton boxModeButton, pointModeButton;
+    readonly Label hotkeyHint;
     ReleaseInfo latest;
     bool running;
+    bool capturingHotkey;
+    bool settingMode;
     int D(int value) { return (int)Math.Round(value * Font.Height / 17.0); }
     Button ButtonAt(string title, int x, Action action)
     {
-        var b = new Button { Text = title, Bounds = new Rectangle(D(x), D(231), D(114), D(33)),
+        var b = new Button { Text = title, Bounds = new Rectangle(D(x), D(379), D(114), D(33)),
                              FlatStyle = FlatStyle.Flat };
         b.FlatAppearance.BorderColor = Color.FromArgb(176, 197, 207);
         b.Click += delegate
@@ -61,7 +66,7 @@ internal sealed class UpdateDialog : Form
     internal UpdateDialog(Plugin owner)
     {
         plugin = owner;
-        Text = owner.Name + " · 检查更新";
+        Text = owner.Name + " · 设置与更新";
         Font = new Font("Microsoft YaHei UI", 9);
         AutoScaleMode = AutoScaleMode.None;
         ShowInTaskbar = false;
@@ -69,15 +74,57 @@ internal sealed class UpdateDialog : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         BackColor = Color.White;
         ForeColor = Color.FromArgb(24, 55, 75);
-        ClientSize = new Size(D(390), D(279));
+        ClientSize = new Size(D(390), D(428));
         StartPosition = FormStartPosition.CenterParent;
         Controls.Add(new Label { Text = owner.Name + "     当前版本  v" + UpdateService.VersionText,
                                  Bounds = new Rectangle(D(15), D(13), D(360), D(24)),
                                  Font = new Font(Font, FontStyle.Bold) });
-        status = new Label { Bounds = new Rectangle(D(15), D(42), D(360), D(42)),
+        var options = new GroupBox { Text = "操作选项",
+                                     Bounds = new Rectangle(D(15), D(43), D(360), D(136)) };
+        Controls.Add(options);
+        options.Controls.Add(new Label { Text = "选择方式",
+                                         Bounds = new Rectangle(D(12), D(29), D(64), D(26)),
+                                         TextAlign = ContentAlignment.MiddleLeft });
+        boxModeButton = new RadioButton { Text = "框选模式",
+                                          Bounds = new Rectangle(D(80), D(27), D(88), D(27)),
+                                          AutoSize = false };
+        boxModeButton.CheckedChanged += delegate {
+            if (boxModeButton.Checked && !settingMode)
+                ChooseMode(SelectionMode.Box);
+        };
+        options.Controls.Add(boxModeButton);
+        pointModeButton = new RadioButton { Text = "点选模式（单击累加）",
+                                            Bounds = new Rectangle(D(170), D(27), D(178), D(27)),
+                                            AutoSize = false };
+        pointModeButton.CheckedChanged += delegate {
+            if (pointModeButton.Checked && !settingMode)
+                ChooseMode(SelectionMode.Point);
+        };
+        options.Controls.Add(pointModeButton);
+        options.Controls.Add(new Label { Text = "快捷键",
+                                         Bounds = new Rectangle(D(12), D(67), D(64), D(26)),
+                                         TextAlign = ContentAlignment.MiddleLeft });
+        hotkeyButton = new Button { Bounds = new Rectangle(D(80), D(63), D(174), D(32)),
+                                    FlatStyle = FlatStyle.Flat,
+                                    AutoEllipsis = true,
+                                    TextAlign = ContentAlignment.MiddleCenter };
+        hotkeyButton.FlatAppearance.BorderColor = Color.FromArgb(176, 197, 207);
+        hotkeyButton.Click += delegate { BeginHotkeyCapture(); };
+        options.Controls.Add(hotkeyButton);
+        clearHotkeyButton = new Button { Text = "清除",
+                                         Bounds = new Rectangle(D(262), D(63), D(84), D(32)),
+                                         FlatStyle = FlatStyle.Flat };
+        clearHotkeyButton.FlatAppearance.BorderColor = Color.FromArgb(176, 197, 207);
+        clearHotkeyButton.Click += delegate { ClearHotkey(); };
+        options.Controls.Add(clearHotkeyButton);
+        hotkeyHint = new Label { Bounds = new Rectangle(D(12), D(101), D(336), D(26)),
+                                 ForeColor = Color.FromArgb(78, 101, 115),
+                                 AutoEllipsis = true };
+        options.Controls.Add(hotkeyHint);
+        status = new Label { Bounds = new Rectangle(D(15), D(188), D(360), D(42)),
                              ForeColor = Color.FromArgb(0, 103, 110) };
         Controls.Add(status);
-        notes = new TextBox { Bounds = new Rectangle(D(15), D(85), D(360), D(132)),
+        notes = new TextBox { Bounds = new Rectangle(D(15), D(232), D(360), D(132)),
                               Multiline = true,
                               ReadOnly = true,
                               BackColor = Color.FromArgb(244, 248, 250),
@@ -97,6 +144,129 @@ internal sealed class UpdateDialog : Form
         });
         install = ButtonAt("立即更新", 261, Install);
         install.Enabled = false;
+        Deactivate += delegate { CancelShortcutCapture(); };
+        FormClosing += delegate { CancelShortcutCapture(); };
+        RefreshMode();
+        RefreshHotkey();
+    }
+    internal bool IsCapturingShortcut
+    {
+        get {
+            return capturingHotkey;
+        }
+    }
+    internal string HotkeyButtonText
+    {
+        get {
+            return hotkeyButton.Text;
+        }
+    }
+    internal bool CanClearHotkey
+    {
+        get {
+            return clearHotkeyButton.Enabled;
+        }
+    }
+    internal SelectionMode DisplayedMode
+    {
+        get {
+            return pointModeButton.Checked ? SelectionMode.Point : SelectionMode.Box;
+        }
+    }
+    void RefreshMode()
+    {
+        settingMode = true;
+        try
+        {
+            boxModeButton.Checked = plugin.CurrentMode == SelectionMode.Box;
+            pointModeButton.Checked = plugin.CurrentMode == SelectionMode.Point;
+        }
+        finally
+        {
+            settingMode = false;
+        }
+    }
+    internal void SelectMode(SelectionMode mode)
+    {
+        if (mode == SelectionMode.Box)
+            boxModeButton.Checked = true;
+        else
+            pointModeButton.Checked = true;
+    }
+    void ChooseMode(SelectionMode mode)
+    {
+        plugin.ApplyMode(mode);
+        hotkeyHint.ForeColor = Color.FromArgb(78, 101, 115);
+        hotkeyHint.Text = mode == SelectionMode.Point
+            ? "点选：单击加入或取消，不用按 Ctrl。"
+            : "框选：拖矩形，左向右完整包含，右向左选相交。";
+    }
+    void RefreshHotkey()
+    {
+        HotkeyBinding value = plugin.CurrentHotkey ?? HotkeyBinding.Empty;
+        hotkeyButton.Text = capturingHotkey ? "请按组合键…" :
+            value.IsEmpty ? "未设置（单击录入）" : value.ToDisplay();
+        hotkeyButton.AccessibleName = "精准选择快捷键：" + (value.IsEmpty ? "未设置" : value.ToDisplay());
+        clearHotkeyButton.Enabled = !value.IsEmpty && !capturingHotkey;
+        hotkeyHint.ForeColor = Color.FromArgb(78, 101, 115);
+        if (capturingHotkey)
+            hotkeyHint.Text = "请按组合键… Esc 取消，Backspace / Delete 清除。";
+        else
+            hotkeyHint.Text = value.IsEmpty ? "单击上方按钮后按组合键，即可用键盘切换工具。" :
+                "按 " + value.ToDisplay() + " 切换工具，可随时重新指定。";
+    }
+    internal void BeginHotkeyCapture()
+    {
+        if (capturingHotkey || plugin.unloading)
+            return;
+        if (plugin.hotkey == null || !plugin.hotkey.IsActive)
+        {
+            hotkeyHint.ForeColor = Color.FromArgb(183, 70, 48);
+            hotkeyHint.Text = "快捷键不可用：" + (plugin.hotkey == null ? "插件尚未初始化" : plugin.hotkey.Error);
+            return;
+        }
+        capturingHotkey = true;
+        RefreshHotkey();
+        plugin.hotkey.BeginCapture();
+        Plugin.Log("Hotkey capture started");
+    }
+    internal void CancelShortcutCapture()
+    {
+        if (!capturingHotkey)
+            return;
+        capturingHotkey = false;
+        if (plugin.hotkey != null)
+            plugin.hotkey.CancelCapture();
+        RefreshHotkey();
+    }
+    internal void CompleteHotkeyCapture(HotkeyBinding value)
+    {
+        if (!capturingHotkey)
+            return;
+        capturingHotkey = false;
+        if (value != null)
+            plugin.ApplyHotkey(value);
+        RefreshHotkey();
+        if (value == null)
+            hotkeyHint.Text = "已取消快捷键设置。";
+        else if (value.IsEmpty)
+            hotkeyHint.Text = "快捷键已清除。";
+        else if (plugin.hotkey != null && !plugin.hotkey.IsActive)
+        {
+            hotkeyHint.ForeColor = Color.FromArgb(183, 70, 48);
+            hotkeyHint.Text = "快捷键不可用：" + plugin.hotkey.Error;
+        }
+        else
+            hotkeyHint.Text = "已设为 " + value.ToDisplay() + "，按该组合键切换精准选择。";
+    }
+    void ClearHotkey()
+    {
+        if (capturingHotkey)
+            CancelShortcutCapture();
+        plugin.ApplyHotkey(HotkeyBinding.Empty);
+        RefreshHotkey();
+        hotkeyHint.Text = plugin.hotkey != null && plugin.hotkey.IsActive ? "快捷键已清除。" :
+            "快捷键不可用：" + (plugin.hotkey == null ? "插件尚未初始化" : plugin.hotkey.Error);
     }
     void Run(Func<Action> work)
     {

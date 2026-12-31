@@ -1,5 +1,6 @@
-param([Parameter(Mandatory=$true)][string]$EditorDirectory,[string]$Source="$PSScriptRoot\dist")
+param([Parameter(Mandatory=$true)][string]$EditorDirectory,[string]$Source)
 $ErrorActionPreference='Stop'
+if(!$Source){$Source=Join-Path $PSScriptRoot 'dist'}
 $editor=(Resolve-Path -LiteralPath $EditorDirectory).Path
 if(!(Test-Path -LiteralPath "$editor\PXCEditor.exe") -and !(Test-Path -LiteralPath "$editor\PDFXEdit.exe")){
     throw 'Select the x64 editor directory.'

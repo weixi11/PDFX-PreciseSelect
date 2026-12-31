@@ -12,6 +12,9 @@ namespace PreciseSelect
         internal IPXV_Inst Instance;
         IUIX_Cmd command;
         Timer timer;
+        internal HotkeyService hotkey;
+        PluginSettings settings;
+        internal bool unloading;
         internal static readonly string Bin = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
         internal static readonly string Data = FindData();
         static string FindData()
@@ -62,7 +65,7 @@ namespace PreciseSelect
         public string Description
         {
             get {
-                return "从左向右框选完整批注，从右向左选择相交线条。按住 Ctrl 增减，按回车编辑。";
+                return "默认点选批注，逐条累加或取消；可在设置切换框选，按回车编辑。";
             }
         }
         public string Publisher
@@ -104,7 +107,7 @@ namespace PreciseSelect
         public uint version
         {
             get {
-                return (1U << 16) | 1U;
+                return (1U << 16) | (0U << 8) | 3U;
             }
         }
         public void ImportAdditionalData(IAFS_Name a, IAFS_Name b) {}
@@ -114,16 +117,111 @@ namespace PreciseSelect
         public void RegisterExts()
         {
             var manager = ((IUIX_Inst)Instance.GetExtension("UIX")).get_CmdManager();
-            command = manager.CreateNewCmd("cmd.preciseSelect.toggle", Name, this, null, Description + " Shift + 单击检查更新。", 0);
+            command = manager.CreateNewCmd("cmd.preciseSelect.toggle", Name, this, null, Description + " Shift + 单击打开设置与更新。", 0);
             RegisterSelection();
         }
         public void FinalizeRegistering() {}
         public void Init()
         {
+            unloading = false;
+            settings = PluginSettings.Load(Path.Combine(Data, PluginSettings.FileName));
+            hotkey = new HotkeyService(
+                delegate { return !unloading && !DialogOpen && HotkeyScope.CanTrigger(Instance); },
+                delegate { return !unloading && DialogOpen && updates.IsCapturingShortcut && HotkeyScope.CanCapture(updates); });
+            hotkey.Triggered += OnHotkeyTriggered;
+            hotkey.Captured += OnHotkeyCaptured;
+            hotkey.Binding = settings.Hotkey;
+            if (!hotkey.IsActive)
+                Log("Hotkey unavailable: " + hotkey.Error);
+            if (settings.Hotkey.IsEmpty)
+                Log("Hotkey None");
+            else if (hotkey.IsActive)
+                Log("Hotkey " + settings.Hotkey.ToStorage() + " via hook");
+            else
+                Log("Hotkey cannot be applied: " + hotkey.Error);
+            Log("Selection mode " + settings.Mode);
             timer = new Timer { Interval = 510 };
             timer.Tick += Tick;
             timer.Start();
             Log("Version " + UpdateService.VersionText + " Init OK");
+        }
+        bool DialogOpen
+        {
+            get {
+                return updates != null && !updates.IsDisposed;
+            }
+        }
+        void OnHotkeyTriggered()
+        {
+            try
+            {
+                if (unloading || DialogOpen)
+                    return;
+                Log("Hotkey fired");
+                Toggle();
+            }
+            catch (Exception ex)
+            {
+                Log("Hotkey failed " + ex.GetType().Name);
+            }
+        }
+        void OnHotkeyCaptured(HotkeyBinding value)
+        {
+            Log("Hotkey captured " + (value == null ? "(cancelled)" : value.ToStorage()));
+            if (updates != null && !updates.IsDisposed)
+                updates.CompleteHotkeyCapture(value);
+        }
+        internal HotkeyBinding CurrentHotkey
+        {
+            get {
+                return settings == null ? HotkeyBinding.Default : settings.Hotkey;
+            }
+        }
+        internal bool HotkeyHooked
+        {
+            get {
+                return hotkey != null && hotkey.IsActive;
+            }
+        }
+        internal SelectionMode CurrentMode
+        {
+            get {
+                return settings == null ? SelectionMode.Point : settings.Mode;
+            }
+        }
+        void SaveSettings()
+        {
+            try
+            {
+                settings.Save(Path.Combine(Data, PluginSettings.FileName));
+            }
+            catch (Exception ex)
+            {
+                Log("Settings save failed: " + ex.GetType().Name);
+            }
+        }
+        internal void ApplyMode(SelectionMode mode)
+        {
+            if (unloading || settings == null)
+                return;
+            settings.Mode = mode;
+            SaveSettings();
+            Log("Selection mode " + mode);
+        }
+        internal void ApplyHotkey(HotkeyBinding value)
+        {
+            if (unloading || settings == null)
+                return;
+            settings.Hotkey = value ?? HotkeyBinding.Empty;
+            if (hotkey != null)
+                hotkey.Binding = settings.Hotkey;
+            SaveSettings();
+            if (settings.Hotkey.IsEmpty)
+                Log("Hotkey None");
+            else if (hotkey == null || !hotkey.IsActive)
+                Log("Hotkey cannot be applied: " + (hotkey == null ? "not initialized" : hotkey.Error));
+            else
+                Log("Hotkey " + settings.Hotkey.ToStorage() + " via hook");
         }
         internal IPXV_Document Current
         {
@@ -157,8 +255,16 @@ namespace PreciseSelect
         }
         public void Unload()
         {
+            unloading = true;
             if (timer != null)
                 timer.Dispose();
+            if (hotkey != null)
+            {
+                hotkey.Triggered -= OnHotkeyTriggered;
+                hotkey.Captured -= OnHotkeyCaptured;
+                hotkey.Dispose();
+                hotkey = null;
+            }
             Shutdown();
             if (updates != null) updates.Dispose();
             try
