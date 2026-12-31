@@ -4,6 +4,8 @@
 
 - 发布 v1.0.3 后用独立的 .NET Framework 检查程序实测在线更新，发现其默认安全协议可能只有 SSL3/TLS1.0：`UpdateService.Request` 现在先无条件启用 TLS 1.2，再创建 `HttpWebRequest`，不再取决于宿主先前是否设置过协议。用户可见的更新提示保持原样；包装后保留原始 `WebException` 便于诊断。
 - 修正后单元检查仍为 457 项通过；隔离宿主 74 项 PASS、`END OK`，日志记录 `Selection mode Point` 与 `Version 1.0.4 Init OK`，点选模式、切回框选及 600% 缩放回归全部通过。
+- 发布：源码提交 `c835f40` 与标签 `v1.0.4` 已推送至 GitHub，Release `v1.0.4` 为最新正式版，上传 `PreciseSelect-v1.0.4-x64.zip`（328682 字节）及 `.sha256`。远端重新下载后 ZIP 的 SHA-256 为 `a7d693d13c887e82433c09c4ec7387ac7f2f90d30e2e96655ec83b83c1794641`，与本地发布包一致；校验文件与 ZIP 一致，解包三件逐件等于本地 `dist`。
+- 发布后直接运行编译后的 `.NET Framework` 更新测试程序 `UpdateTests.exe --live`，结果为 `weixi11/PDFX-PreciseSelect v1.0.4 latest and archive OK`：同一 `UpdateService.Check / Request / Verify` 路径完成了 GitHub 最新版查询、发布包与 `.sha256` 下载、大小/摘要/清单校验。未在用户正式图纸上实际点击「立即更新」执行重启替换，这一步由用户检查更新后触发。
 - v1.0.4 是本轮最终发布版本，取代 v1.0.3 成为最新正式版。正式本机仍为 v1.0.2，由用户在编辑器内检查更新后按现有更新器流程升级到最新的 v1.0.4。
 
 # v1.0.3 点选模式验收记录
