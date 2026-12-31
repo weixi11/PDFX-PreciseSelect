@@ -78,8 +78,10 @@ namespace PreciseSelect
                 PluginSettings missing = PluginSettings.Load(path);
                 Expect(missing.Hotkey.Equals(HotkeyBinding.Default), "missing settings use default");
                 Expect(missing.Mode == SelectionMode.Point, "missing settings default to point mode");
+                Expect(missing.PolygonInsideOnly, "missing settings use strict polygon containment");
                 Expect(PluginSettings.Load(null).Hotkey.Equals(HotkeyBinding.Default), "null path uses default");
                 Expect(PluginSettings.Load(null).Mode == SelectionMode.Point, "null path defaults to point mode");
+                Expect(PluginSettings.Load(null).PolygonInsideOnly, "null path keeps strict polygon rule");
 
                 var saved = new PluginSettings {
                     Hotkey = new HotkeyBinding(Keys.F9, Keys.Control | Keys.Shift),
@@ -90,12 +92,25 @@ namespace PreciseSelect
                 Expect(loaded.Hotkey.Equals(saved.Hotkey), "custom binding survives save/load");
                 Expect(loaded.Hotkey.ToDisplay() == "Ctrl+Shift+F9", "custom binding display after load");
                 Expect(loaded.Mode == SelectionMode.Box, "box mode survives save/load");
+                Expect(loaded.PolygonInsideOnly, "polygon rule round-trips even while box mode is active");
                 Expect(!File.Exists(path + ".tmp"), "temporary file is removed after save");
+
+                var polygonSettings = new PluginSettings {
+                    Mode = SelectionMode.Polygon, PolygonInsideOnly = false,
+                    Hotkey = new HotkeyBinding(Keys.R, Keys.None)
+                };
+                polygonSettings.Save(path);
+                loaded = PluginSettings.Load(path);
+                Expect(loaded.Mode == SelectionMode.Polygon, "polygon mode survives save/load");
+                Expect(!loaded.PolygonInsideOnly, "polygon touch rule survives save/load");
+                Expect(loaded.Hotkey.Key == Keys.R && loaded.Hotkey.Modifiers == Keys.None,
+                    "polygon settings preserve the shortcut");
 
                 new PluginSettings { Hotkey = HotkeyBinding.Empty }.Save(path);
                 loaded = PluginSettings.Load(path);
                 Expect(loaded.Hotkey.IsEmpty, "cleared binding survives save/load");
                 Expect(loaded.Mode == SelectionMode.Point, "fresh settings save point mode");
+                Expect(loaded.PolygonInsideOnly, "fresh settings save inside rule");
 
                 saved.Save(path);
                 PluginSettings.Load(path);
@@ -120,6 +135,22 @@ namespace PreciseSelect
                 File.WriteAllText(path,
                     "<PreciseSelectSettings><Hotkey>R</Hotkey><SelectionMode>Point</SelectionMode></PreciseSelectSettings>");
                 Expect(PluginSettings.Load(path).Mode == SelectionMode.Point, "explicit point mode is parsed");
+
+                File.WriteAllText(path,
+                    "<PreciseSelectSettings><Hotkey>R</Hotkey><SelectionMode> polygon </SelectionMode>" +
+                    "<PolygonInsideOnly>False</PolygonInsideOnly></PreciseSelectSettings>");
+                loaded = PluginSettings.Load(path);
+                Expect(loaded.Mode == SelectionMode.Polygon, "explicit polygon mode is parsed case-insensitively");
+                Expect(!loaded.PolygonInsideOnly, "explicit polygon touch rule is parsed");
+                Expect(loaded.Hotkey.Equals(new HotkeyBinding(Keys.R, Keys.None)),
+                    "polygon rule does not disturb the shortcut");
+
+                File.WriteAllText(path,
+                    "<PreciseSelectSettings><SelectionMode>Polygon</SelectionMode>" +
+                    "<PolygonInsideOnly>not-a-bool</PolygonInsideOnly></PreciseSelectSettings>");
+                loaded = PluginSettings.Load(path);
+                Expect(loaded.Mode == SelectionMode.Polygon && loaded.PolygonInsideOnly,
+                    "invalid polygon rule falls back to strict containment");
 
                 File.WriteAllText(path,
                     "<PreciseSelectSettings><Hotkey>R</Hotkey><SelectionMode>unknown</SelectionMode></PreciseSelectSettings>");
@@ -148,6 +179,8 @@ namespace PreciseSelect
                     "missing Hotkey element uses default");
                 Expect(PluginSettings.Load(path).Mode == SelectionMode.Point,
                     "missing SelectionMode element uses point mode");
+                Expect(PluginSettings.Load(path).PolygonInsideOnly,
+                    "missing polygon rule uses strict containment");
 
                 Console.WriteLine("HotkeySettings: " + checkedCases + " cases passed.");
                 return 0;

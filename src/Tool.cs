@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using PDFXEdit;
 namespace PreciseSelect
 {
@@ -104,6 +106,12 @@ namespace PreciseSelect
         tagPOINT origin, end;
         tagRECT pageRect;
         bool ctrl, drag, registered, held;
+        readonly List<tagPOINT> polygon = new List<tagPOINT>();
+        IPXV_PagesView polygonView;
+        uint polygonPage;
+        tagRECT polygonRect;
+        tagPOINT polygonCursor;
+        bool polygonCtrl, polygonRegistered;
         IUIX_Pen pen;
         IUIX_Brush brush;
         internal PrecisionTool(Plugin owner)
@@ -143,31 +151,71 @@ namespace PreciseSelect
         public void OnFinalize() { Cancel(); }
         internal void Cancel()
         {
+            CancelDrag();
+            CancelPolygon();
+        }
+        void CancelDrag()
+        {
             var v = view;
             view = null;
-            if (v == null)
-                return;
-            try
+            if (v != null)
             {
-                if (registered)
-                    v.UnregisterDrawCallback(PXV_PagesViewDrawStage.PXV_PagesViewDraw_Foreground, this);
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log("Unregister " + ex.GetType().Name);
-            }
-            try
-            {
-                if (held && v.Obj.HasMouseCapture)
-                    v.Obj.ReleaseMouse();
-                if (drag)
-                    v.Redraw();
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log("Release " + ex.GetType().Name);
+                try
+                {
+                    if (registered)
+                        v.UnregisterDrawCallback(PXV_PagesViewDrawStage.PXV_PagesViewDraw_Foreground, this);
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Log("Unregister " + ex.GetType().Name);
+                }
+                try
+                {
+                    if (held && v.Obj.HasMouseCapture)
+                        v.Obj.ReleaseMouse();
+                    if (drag)
+                        v.Redraw();
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Log("Release " + ex.GetType().Name);
+                }
             }
             held = registered = drag = false;
+        }
+        void CancelPolygon()
+        {
+            var v = polygonView;
+            polygonView = null;
+            polygon.Clear();
+            polygonCtrl = false;
+            if (v != null)
+            {
+                try
+                {
+                    if (polygonRegistered)
+                        v.UnregisterDrawCallback(PXV_PagesViewDrawStage.PXV_PagesViewDraw_Foreground, this);
+                    v.Redraw();
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Log("Close polygon preview " + ex.GetType().Name);
+                }
+            }
+            polygonRegistered = false;
+        }
+        void EnsurePens(IPXV_PagesView v)
+        {
+            if (pen == null || brush == null)
+            {
+                var ui = (IUIX_Inst)plugin.Instance.GetExtension("UIX");
+                pen = ui.CreateNewPen();
+                brush = ui.CreateNewBrush();
+                brush.Opacity = 0.14;
+                pen.Brush.Opacity = 1;
+                pen.Inside = true;
+            }
+            pen.Width = Math.Max(1, v.Obj.Px96toPx(1));
         }
         void Begin(IPXV_PagesView v, tagPOINT p, bool control)
         {
@@ -182,16 +230,7 @@ namespace PreciseSelect
             ctrl = control;
             origin = end = p;
             view = v;
-            if (pen == null || brush == null)
-            {
-                var ui = (IUIX_Inst)plugin.Instance.GetExtension("UIX");
-                pen = ui.CreateNewPen();
-                brush = ui.CreateNewBrush();
-                brush.Opacity = 0.14;
-                pen.Brush.Opacity = 1;
-                pen.Inside = true;
-            }
-            pen.Width = Math.Max(1, v.Obj.Px96toPx(1));
+            EnsurePens(v);
             v.RegisterDrawCallback(PXV_PagesViewDrawStage.PXV_PagesViewDraw_Foreground, this, 0);
             registered = true;
             v.Obj.CaptureMouse();
@@ -217,6 +256,82 @@ namespace PreciseSelect
         {
             var result = v.Layout.DevicePointToPagePoint(n, ref p, true);
             return new Point(result.x, result.y);
+        }
+        void AddPolygonVertex(IPXV_PagesView v, tagPOINT p, bool control)
+        {
+            int n = v.Layout.GetNearestPage(ref p, false);
+            if (n < 0)
+                return;
+            uint targetPage = (uint)n;
+            tagRECT r = v.Layout.GetPageRect(targetPage);
+            if (p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom)
+                return;
+            if (polygonView == null)
+            {
+                CancelDrag();
+                EnsurePens(v);
+                polygonView = v;
+                polygonPage = targetPage;
+                polygonRect = r;
+                polygon.Clear();
+                polygon.Add(p);
+                polygonCursor = p;
+                polygonCtrl = control;
+                v.RegisterDrawCallback(PXV_PagesViewDrawStage.PXV_PagesViewDraw_Foreground, this, 0);
+                polygonRegistered = true;
+            }
+            else
+            {
+                if (!Object.ReferenceEquals(v, polygonView) || targetPage != polygonPage ||
+                    r.left != polygonRect.left || r.right != polygonRect.right || r.top != polygonRect.top ||
+                    r.bottom != polygonRect.bottom)
+                {
+                    CancelPolygon();
+                    return;
+                }
+                int count = polygon.Count;
+                int near = Math.Max(2, v.Obj.Px96toPx(2));
+                if (count == 0 || Math.Abs(p.x - polygon[count - 1].x) >= near ||
+                    Math.Abs(p.y - polygon[count - 1].y) >= near)
+                    polygon.Add(p);
+                else
+                    polygon[count - 1] = p;
+                polygonCursor = p;
+                polygonCtrl = control;
+            }
+            polygonView.Redraw();
+        }
+        void FinishPolygon(IPXV_PagesView v)
+        {
+            if (v == null || polygonView == null || !Object.ReferenceEquals(v, polygonView) || polygon.Count < 3)
+            {
+                CancelPolygon();
+                return;
+            }
+            tagRECT r = v.Layout.GetPageRect(polygonPage);
+            if (r.left != polygonRect.left || r.right != polygonRect.right || r.top != polygonRect.top ||
+                r.bottom != polygonRect.bottom)
+            {
+                CancelPolygon();
+                return;
+            }
+            var vertices = new Point[polygon.Count];
+            for (int i = 0; i < vertices.Length; i++)
+                vertices[i] = ConvertPoint(v, polygonPage, polygon[i]);
+            if (PolygonGeometry.Area(vertices) <= 1e-9)
+            {
+                CancelPolygon();
+                return;
+            }
+            var q = new Query(vertices, plugin.PolygonInsideOnly);
+            bool additive = polygonCtrl || (Control.ModifierKeys & Keys.Control) != 0;
+            var doc = v.Doc;
+            CancelPolygon();
+            if (plugin.Current == null || plugin.Current.ID != doc.ID || doc.DelayedClose)
+                return;
+            var hits = Selection.Find(v, polygonPage, q);
+            Selection.Apply(plugin.Instance, doc, hits, additive);
+            v.Redraw();
         }
         void Finish(IPXV_PagesView v, tagPOINT p)
         {
@@ -250,13 +365,24 @@ namespace PreciseSelect
             {
                 int code = e.Code;
                 bool key = code == 0x100 || code == 0x104;
-                if (code == 0x204 || key && ((e.Param1 & 65535) == 27 || (e.Param1 & 65535) == 13))
+                long virtualKey = key ? (long)(e.Param1 & 65535) : 0;
+                if (code == 0x204 || key && (virtualKey == 27 || virtualKey == 13))
                 {
                     e.Handled = true;
                     if (view != null)
-                        Cancel();
-                    else
-                        plugin.Leave(v.Doc);
+                    {
+                        CancelDrag();
+                        return;
+                    }
+                    if (polygonView != null && polygon.Count > 0)
+                    {
+                        if (key && virtualKey == 13)
+                            FinishPolygon(v);
+                        else
+                            CancelPolygon();
+                        return;
+                    }
+                    plugin.Leave(v.Doc);
                     return;
                 }
                 if (code == 0x215 || code == (int)UIX_EventCodes.e_MouseCaptureLost ||
@@ -268,12 +394,31 @@ namespace PreciseSelect
                 if (code < 0x200 || code > 0x203)
                     return;
                 e.Handled = true;
-                if (v.Doc.ActiveTextEditor != null || view != null && !Object.ReferenceEquals(v, view))
+                if (v.Doc.ActiveTextEditor != null ||
+                    view != null && !Object.ReferenceEquals(v, view) ||
+                    polygonView != null && !Object.ReferenceEquals(v, polygonView))
                 {
                     Cancel();
                     return;
                 }
                 v.Cursor = (int)UIX_StdCursor.UIX_StdCursor_Cross;
+                if (plugin.CurrentMode == SelectionMode.Polygon)
+                {
+                    if (code == 0x201 || code == 0x203)
+                    {
+                        AddPolygonVertex(v, e.get_Pos(), (e.Param1 & 8) != 0);
+                        if (code == 0x203)
+                            FinishPolygon(v);
+                    }
+                    else if (code == 0x200 && polygonView != null)
+                    {
+                        polygonCursor = e.get_Pos();
+                        polygonView.Redraw();
+                    }
+                    return;
+                }
+                if (polygonView != null)
+                    CancelPolygon();
                 if (code == 0x201 || code == 0x203)
                     Begin(v, e.get_Pos(), (e.Param1 & 8) != 0);
                 else if (view != null)
@@ -293,17 +438,39 @@ namespace PreciseSelect
         public void OnDrawPagesView(IPXV_PagesView v, PXV_PagesViewDrawStage stage, IUIX_RenderContext ctx,
                                     IPXV_PagesLayoutRegions regions)
         {
-            if (!drag || view == null || stage != PXV_PagesViewDrawStage.PXV_PagesViewDraw_Foreground)
+            if (stage != PXV_PagesViewDrawStage.PXV_PagesViewDraw_Foreground)
                 return;
             try
             {
-                uint color = end.x >= origin.x ? 0xFFDC7012u : 0xFF51952Au;
-                brush.Color0 = color;
-                pen.Brush.Color0 = color;
-                var rect = new tagRECT { left = Math.Min(origin.x, end.x), top = Math.Min(origin.y, end.y),
-                                         right = Math.Max(origin.x, end.x), bottom = Math.Max(origin.y, end.y) };
-                var clip = pageRect;
-                ctx.DrawRect(ref rect, brush, pen, ref clip, 1);
+                if (drag && view != null && Object.ReferenceEquals(v, view))
+                {
+                    uint color = end.x >= origin.x ? 0xFFDC7012u : 0xFF51952Au;
+                    brush.Color0 = color;
+                    pen.Brush.Color0 = color;
+                    pen.Width = Math.Max(1, v.Obj.Px96toPx(1));
+                    var rect = new tagRECT { left = Math.Min(origin.x, end.x), top = Math.Min(origin.y, end.y),
+                                             right = Math.Max(origin.x, end.x), bottom = Math.Max(origin.y, end.y) };
+                    var clip = pageRect;
+                    ctx.DrawRect(ref rect, brush, pen, ref clip, 1);
+                }
+                if (polygonView != null && Object.ReferenceEquals(v, polygonView) && polygon.Count > 0)
+                {
+                    const uint color = 0xFFDC7012u;
+                    pen.Brush.Color0 = color;
+                    pen.Width = Math.Max(2, v.Obj.Px96toPx(1));
+                    var clip = polygonRect;
+                    for (int i = 1; i < polygon.Count; i++)
+                    {
+                        tagPOINT a = polygon[i - 1], b = polygon[i];
+                        ctx.DrawLine(ref a, ref b, pen, ref clip, 1);
+                    }
+                    tagPOINT cursor = polygonCursor;
+                    tagPOINT last = polygon[polygon.Count - 1], first = polygon[0];
+                    if (cursor.x != last.x || cursor.y != last.y)
+                        ctx.DrawLine(ref last, ref cursor, pen, ref clip, 1);
+                    if (polygon.Count > 1 && (cursor.x != first.x || cursor.y != first.y))
+                        ctx.DrawLine(ref cursor, ref first, pen, ref clip, 1);
+                }
             }
             catch (Exception ex)
             {

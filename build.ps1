@@ -43,5 +43,8 @@ if($Tests){
     Invoke-Compiler /target:exe /out:obj\HotkeySettingsTests.exe @refs @sources tests\HotkeySettingsTests.cs
     & .\obj\HotkeySettingsTests.exe
     if($LASTEXITCODE){throw 'Hotkey settings tests failed'}
+    Invoke-Compiler /target:exe /out:obj\PolygonTests.exe @refs @sources tests\PolygonTests.cs
+    & .\obj\PolygonTests.exe
+    if($LASTEXITCODE){throw 'Polygon tests failed'}
 
 }

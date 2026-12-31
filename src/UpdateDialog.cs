@@ -44,7 +44,8 @@ internal sealed class UpdateDialog : Form
     readonly TextBox notes;
     readonly Button check, install;
     readonly Button hotkeyButton, clearHotkeyButton;
-    readonly RadioButton boxModeButton, pointModeButton;
+    readonly RadioButton boxModeButton, pointModeButton, polygonModeButton;
+    readonly CheckBox polygonInsideOnlyCheck;
     readonly Label hotkeyHint;
     ReleaseInfo latest;
     bool running;
@@ -53,7 +54,7 @@ internal sealed class UpdateDialog : Form
     int D(int value) { return (int)Math.Round(value * Font.Height / 17.0); }
     Button ButtonAt(string title, int x, Action action)
     {
-        var b = new Button { Text = title, Bounds = new Rectangle(D(x), D(379), D(114), D(33)),
+        var b = new Button { Text = title, Bounds = new Rectangle(D(x), D(407), D(114), D(33)),
                              FlatStyle = FlatStyle.Flat };
         b.FlatAppearance.BorderColor = Color.FromArgb(176, 197, 207);
         b.Click += delegate
@@ -74,37 +75,56 @@ internal sealed class UpdateDialog : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         BackColor = Color.White;
         ForeColor = Color.FromArgb(24, 55, 75);
-        ClientSize = new Size(D(390), D(428));
+        ClientSize = new Size(D(390), D(456));
         StartPosition = FormStartPosition.CenterParent;
         Controls.Add(new Label { Text = owner.Name + "     当前版本  v" + UpdateService.VersionText,
                                  Bounds = new Rectangle(D(15), D(13), D(360), D(24)),
                                  Font = new Font(Font, FontStyle.Bold) });
         var options = new GroupBox { Text = "操作选项",
-                                     Bounds = new Rectangle(D(15), D(43), D(360), D(136)) };
+                                     Bounds = new Rectangle(D(15), D(43), D(360), D(164)) };
         Controls.Add(options);
         options.Controls.Add(new Label { Text = "选择方式",
                                          Bounds = new Rectangle(D(12), D(29), D(64), D(26)),
                                          TextAlign = ContentAlignment.MiddleLeft });
-        boxModeButton = new RadioButton { Text = "框选模式",
-                                          Bounds = new Rectangle(D(80), D(27), D(88), D(27)),
+        boxModeButton = new RadioButton { Text = "框选",
+                                          Bounds = new Rectangle(D(80), D(27), D(66), D(27)),
                                           AutoSize = false };
         boxModeButton.CheckedChanged += delegate {
             if (boxModeButton.Checked && !settingMode)
                 ChooseMode(SelectionMode.Box);
         };
         options.Controls.Add(boxModeButton);
-        pointModeButton = new RadioButton { Text = "点选模式（单击累加）",
-                                            Bounds = new Rectangle(D(170), D(27), D(178), D(27)),
+        pointModeButton = new RadioButton { Text = "点选",
+                                            Bounds = new Rectangle(D(150), D(27), D(66), D(27)),
                                             AutoSize = false };
         pointModeButton.CheckedChanged += delegate {
             if (pointModeButton.Checked && !settingMode)
                 ChooseMode(SelectionMode.Point);
         };
         options.Controls.Add(pointModeButton);
+        polygonModeButton = new RadioButton { Text = "多边形框选",
+                                              Bounds = new Rectangle(D(220), D(27), D(112), D(27)),
+                                              AutoSize = false };
+        polygonModeButton.CheckedChanged += delegate {
+            if (polygonModeButton.Checked && !settingMode)
+                ChooseMode(SelectionMode.Polygon);
+        };
+        options.Controls.Add(polygonModeButton);
+        polygonInsideOnlyCheck = new CheckBox { Text = "多边形只选完全包含的批注",
+                                                Bounds = new Rectangle(D(80), D(56), D(260), D(25)),
+                                                AutoSize = false };
+        polygonInsideOnlyCheck.CheckedChanged += delegate {
+            if (settingMode)
+                return;
+            plugin.ApplyPolygonRule(polygonInsideOnlyCheck.Checked);
+            if (plugin.CurrentMode == SelectionMode.Polygon)
+                ShowModeHint();
+        };
+        options.Controls.Add(polygonInsideOnlyCheck);
         options.Controls.Add(new Label { Text = "快捷键",
-                                         Bounds = new Rectangle(D(12), D(67), D(64), D(26)),
+                                         Bounds = new Rectangle(D(12), D(92), D(64), D(26)),
                                          TextAlign = ContentAlignment.MiddleLeft });
-        hotkeyButton = new Button { Bounds = new Rectangle(D(80), D(63), D(174), D(32)),
+        hotkeyButton = new Button { Bounds = new Rectangle(D(80), D(88), D(174), D(32)),
                                     FlatStyle = FlatStyle.Flat,
                                     AutoEllipsis = true,
                                     TextAlign = ContentAlignment.MiddleCenter };
@@ -112,19 +132,19 @@ internal sealed class UpdateDialog : Form
         hotkeyButton.Click += delegate { BeginHotkeyCapture(); };
         options.Controls.Add(hotkeyButton);
         clearHotkeyButton = new Button { Text = "清除",
-                                         Bounds = new Rectangle(D(262), D(63), D(84), D(32)),
+                                         Bounds = new Rectangle(D(262), D(88), D(84), D(32)),
                                          FlatStyle = FlatStyle.Flat };
         clearHotkeyButton.FlatAppearance.BorderColor = Color.FromArgb(176, 197, 207);
         clearHotkeyButton.Click += delegate { ClearHotkey(); };
         options.Controls.Add(clearHotkeyButton);
-        hotkeyHint = new Label { Bounds = new Rectangle(D(12), D(101), D(336), D(26)),
+        hotkeyHint = new Label { Bounds = new Rectangle(D(12), D(128), D(336), D(26)),
                                  ForeColor = Color.FromArgb(78, 101, 115),
                                  AutoEllipsis = true };
         options.Controls.Add(hotkeyHint);
-        status = new Label { Bounds = new Rectangle(D(15), D(188), D(360), D(42)),
+        status = new Label { Bounds = new Rectangle(D(15), D(216), D(360), D(42)),
                              ForeColor = Color.FromArgb(0, 103, 110) };
         Controls.Add(status);
-        notes = new TextBox { Bounds = new Rectangle(D(15), D(232), D(360), D(132)),
+        notes = new TextBox { Bounds = new Rectangle(D(15), D(260), D(360), D(132)),
                               Multiline = true,
                               ReadOnly = true,
                               BackColor = Color.FromArgb(244, 248, 250),
@@ -170,7 +190,21 @@ internal sealed class UpdateDialog : Form
     internal SelectionMode DisplayedMode
     {
         get {
-            return pointModeButton.Checked ? SelectionMode.Point : SelectionMode.Box;
+            if (boxModeButton.Checked)
+                return SelectionMode.Box;
+            return pointModeButton.Checked ? SelectionMode.Point : SelectionMode.Polygon;
+        }
+    }
+    internal bool DisplayedPolygonInsideOnly
+    {
+        get {
+            return polygonInsideOnlyCheck.Checked;
+        }
+    }
+    internal bool PolygonRuleEnabled
+    {
+        get {
+            return polygonInsideOnlyCheck.Enabled;
         }
     }
     void RefreshMode()
@@ -180,6 +214,9 @@ internal sealed class UpdateDialog : Form
         {
             boxModeButton.Checked = plugin.CurrentMode == SelectionMode.Box;
             pointModeButton.Checked = plugin.CurrentMode == SelectionMode.Point;
+            polygonModeButton.Checked = plugin.CurrentMode == SelectionMode.Polygon;
+            polygonInsideOnlyCheck.Enabled = plugin.CurrentMode == SelectionMode.Polygon;
+            polygonInsideOnlyCheck.Checked = plugin.PolygonInsideOnly;
         }
         finally
         {
@@ -190,16 +227,32 @@ internal sealed class UpdateDialog : Form
     {
         if (mode == SelectionMode.Box)
             boxModeButton.Checked = true;
-        else
+        else if (mode == SelectionMode.Point)
             pointModeButton.Checked = true;
+        else
+            polygonModeButton.Checked = true;
+    }
+    internal void SelectPolygonRule(bool insideOnly)
+    {
+        polygonInsideOnlyCheck.Checked = insideOnly;
     }
     void ChooseMode(SelectionMode mode)
     {
         plugin.ApplyMode(mode);
+        polygonInsideOnlyCheck.Enabled = mode == SelectionMode.Polygon;
         hotkeyHint.ForeColor = Color.FromArgb(78, 101, 115);
-        hotkeyHint.Text = mode == SelectionMode.Point
-            ? "点选：单击加入或取消，不用按 Ctrl。"
-            : "框选：拖矩形，左向右完整包含，右向左选相交。";
+        ShowModeHint();
+    }
+    void ShowModeHint()
+    {
+        if (plugin.CurrentMode == SelectionMode.Point)
+            hotkeyHint.Text = "点选：单击加入或取消，不用按 Ctrl。";
+        else if (plugin.CurrentMode == SelectionMode.Box)
+            hotkeyHint.Text = "框选：拖矩形，左向右完整包含，右向左选相交。";
+        else if (plugin.PolygonInsideOnly)
+            hotkeyHint.Text = "多边形：逐点单击，双击/回车完成，只选完全在框内的";
+        else
+            hotkeyHint.Text = "多边形：逐点单击，双击/回车完成，碰到或进入即选中";
     }
     void RefreshHotkey()
     {

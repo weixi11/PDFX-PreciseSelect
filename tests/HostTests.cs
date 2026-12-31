@@ -62,13 +62,14 @@ namespace PreciseSelect
             Assert(hotkey != null && hotkey.IsActive, "hotkey hook active");
             Assert(CurrentHotkey.Equals(HotkeyBinding.Default), "default shortcut Ctrl+Alt+R");
             Assert(CurrentMode == SelectionMode.Point, "default point selection mode");
+            Assert(PolygonInsideOnly, "default polygon rule is fully inside");
             using (var popup = new UpdateDialog(this))
             {
                 updates = popup;
                 popup.Show();
                 Assert(popup.DisplayedMode == SelectionMode.Point, "dialog shows point mode by default");
-                popup.Display(new ReleaseInfo {tag_name="v1.0.4",body="已安装当前版本",assets=new[] {
-                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.4-x64.zip",size=53660}}});
+                popup.Display(new ReleaseInfo {tag_name="v1.0.5",body="已安装当前版本",assets=new[] {
+                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.5-x64.zip",size=53660}}});
                 Assert(!popup.CanInstall, "no downgrade");
                 Assert(popup.HotkeyButtonText == "Ctrl+Alt+R", "dialog shows default shortcut");
                 popup.BeginHotkeyCapture();
@@ -107,12 +108,28 @@ namespace PreciseSelect
                 popup.SelectMode(SelectionMode.Point);
                 Assert(CurrentMode == SelectionMode.Point && popup.DisplayedMode == SelectionMode.Point,
                     "point mode selected from dialog");
-                popup.Display(new ReleaseInfo {tag_name="v1.0.4",body="已安装当前版本",assets=new[] {
-                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.4-x64.zip",size=53660}}});
-                Assert(!popup.CanInstall, "current release is not newer");
-                popup.Display(new ReleaseInfo {tag_name="v1.0.5",body="测试版本说明",assets=new[] {
+                Assert(!popup.PolygonRuleEnabled, "polygon rule hidden from other modes");
+                popup.SelectMode(SelectionMode.Polygon);
+                Assert(CurrentMode == SelectionMode.Polygon && popup.DisplayedMode == SelectionMode.Polygon,
+                    "polygon mode selected from dialog");
+                Assert(popup.PolygonRuleEnabled && popup.DisplayedPolygonInsideOnly,
+                    "polygon rule enabled with inside default");
+                Assert(PluginSettings.Load(System.IO.Path.Combine(Data, "settings.xml")).Mode == SelectionMode.Polygon,
+                    "polygon mode is saved");
+                popup.SelectPolygonRule(false);
+                Assert(!PolygonInsideOnly && !popup.DisplayedPolygonInsideOnly, "polygon touch rule selected");
+                Assert(!PluginSettings.Load(System.IO.Path.Combine(Data, "settings.xml")).PolygonInsideOnly,
+                    "polygon touch rule is saved");
+                popup.SelectPolygonRule(true);
+                Assert(PolygonInsideOnly && popup.DisplayedPolygonInsideOnly, "polygon inside rule restored");
+                popup.SelectMode(SelectionMode.Point);
+                popup.Display(new ReleaseInfo {tag_name="v1.0.5",body="已安装当前版本",assets=new[] {
                     new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.5-x64.zip",size=53660}}});
+                Assert(!popup.CanInstall, "current release is not newer");
+                popup.Display(new ReleaseInfo {tag_name="v1.0.6",body="测试版本说明",assets=new[] {
+                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.6-x64.zip",size=53660}}});
                 Assert(popup.CanInstall,"new release enables update");
+                popup.SelectMode(SelectionMode.Polygon);
                 using(var bmp=new System.Drawing.Bitmap(popup.Width,popup.Height))
                 {
                     popup.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,bmp.Width,bmp.Height));
@@ -244,6 +261,52 @@ namespace PreciseSelect
             check("b,outer", "ctrl blank keeps point selection");
             Toggle();
             Assert(!IsActive(d), "point mode off");
+            ApplyMode(SelectionMode.Polygon);
+            Assert(CurrentMode == SelectionMode.Polygon && PolygonInsideOnly,
+                "polygon mode with inside rule enabled");
+            Toggle();
+            Assert(IsActive(d), "polygon mode active");
+            send(513, 300, 390, false);
+            send(513, 380, 300, false);
+            send(513, 300, 220, false);
+            send(513, 230, 300, false);
+            send(512, 310, 310, false);
+            v.Obj.SendRawEvent(ref enter);
+            check("a,b,c", "polygon inside selects contained strokes");
+            Assert(IsActive(d), "polygon finish keeps tool active");
+            send(513, 285, 250, false);
+            send(513, 315, 250, false);
+            send(513, 315, 270, false);
+            send(515, 285, 270, false);
+            check("", "polygon inside rejects partial stroke");
+            ApplyPolygonRule(false);
+            Assert(!PolygonInsideOnly, "polygon touch rule enabled");
+            send(513, 285, 250, false);
+            send(513, 315, 250, false);
+            send(513, 315, 270, false);
+            send(515, 285, 270, false);
+            check("c", "polygon touch selects crossing stroke");
+            send(513, 260, 330, false);
+            send(513, 340, 330, false);
+            send(513, 340, 350, false);
+            send(515, 260, 350, true);
+            check("a,c", "ctrl polygon adds contained stroke");
+            send(513, 260, 360, false);
+            send(512, 320, 330, false);
+            send(513, 340, 300, false);
+            v.Obj.SendRawEvent(ref esc);
+            check("a,c", "escape cancels polygon preview");
+            Assert(IsActive(d), "still active after polygon escape");
+            send(513, 260, 360, false);
+            send(512, 320, 330, false);
+            send(513, 340, 300, false);
+            send(516, 330, 320, false);
+            check("a,c", "right click cancels polygon preview");
+            Assert(IsActive(d), "still active after polygon right click");
+            ApplyPolygonRule(true);
+            Assert(PolygonInsideOnly, "polygon inside rule restored");
+            Toggle();
+            Assert(!IsActive(d), "polygon mode off");
             ApplyMode(SelectionMode.Box);
             Toggle();
             var center = new PXC_Point { x = 300, y = 300 };

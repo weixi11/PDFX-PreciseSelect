@@ -8,7 +8,8 @@ namespace PreciseSelect
     internal enum SelectionMode
     {
         Box,
-        Point
+        Point,
+        Polygon
     }
 
     /// <summary>插件设置：选择方式与快捷键。缺失或损坏时回退到默认值，不阻止插件启动。</summary>
@@ -19,6 +20,7 @@ namespace PreciseSelect
 
         internal HotkeyBinding Hotkey = HotkeyBinding.Default;
         internal SelectionMode Mode = SelectionMode.Point;
+        internal bool PolygonInsideOnly = true;
 
         internal static PluginSettings Load(string path)
         {
@@ -38,6 +40,10 @@ namespace PreciseSelect
                 var mode = root.SelectSingleNode("SelectionMode");
                 if (mode != null)
                     result.Mode = ParseMode(mode.InnerText);
+                var polygonRule = root.SelectSingleNode("PolygonInsideOnly");
+                bool insideOnly;
+                if (polygonRule != null && Boolean.TryParse(polygonRule.InnerText.Trim(), out insideOnly))
+                    result.PolygonInsideOnly = insideOnly;
             }
             catch (Exception)
             {
@@ -62,6 +68,9 @@ namespace PreciseSelect
                 var mode = document.CreateElement("SelectionMode");
                 mode.InnerText = Mode.ToString();
                 root.AppendChild(mode);
+                var polygonRule = document.CreateElement("PolygonInsideOnly");
+                polygonRule.InnerText = PolygonInsideOnly ? "true" : "false";
+                root.AppendChild(polygonRule);
                 var writerSettings = new XmlWriterSettings {
                     Indent = true,
                     Encoding = new UTF8Encoding(false)
@@ -83,11 +92,14 @@ namespace PreciseSelect
             }
         }
 
-        /// <summary>只有明确的 Box 才使用框选；缺失或非法值沿用默认的点选。</summary>
+        /// <summary>只有明确列出的模式才覆盖默认值；缺失或非法值沿用默认的点选。</summary>
         internal static SelectionMode ParseMode(string text)
         {
-            if (String.Equals((text ?? String.Empty).Trim(), "Box", StringComparison.OrdinalIgnoreCase))
+            string value = (text ?? String.Empty).Trim();
+            if (String.Equals(value, "Box", StringComparison.OrdinalIgnoreCase))
                 return SelectionMode.Box;
+            if (String.Equals(value, "Polygon", StringComparison.OrdinalIgnoreCase))
+                return SelectionMode.Polygon;
             return SelectionMode.Point;
         }
     }

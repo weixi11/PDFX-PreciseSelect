@@ -65,7 +65,7 @@ namespace PreciseSelect
         public string Description
         {
             get {
-                return "默认点选批注，逐条累加或取消；可在设置切换框选，按回车编辑。";
+                return "默认点选批注，逐条累加或取消；可切换框选或多边形框选，按回车编辑。";
             }
         }
         public string Publisher
@@ -107,7 +107,7 @@ namespace PreciseSelect
         public uint version
         {
             get {
-                return (1U << 16) | (0U << 8) | 4U;
+                return (1U << 16) | (0U << 8) | 5U;
             }
         }
         public void ImportAdditionalData(IAFS_Name a, IAFS_Name b) {}
@@ -204,9 +204,25 @@ namespace PreciseSelect
         {
             if (unloading || settings == null)
                 return;
+            if (tool != null)
+                tool.Cancel();
             settings.Mode = mode;
             SaveSettings();
             Log("Selection mode " + mode);
+        }
+        internal bool PolygonInsideOnly
+        {
+            get {
+                return settings == null || settings.PolygonInsideOnly;
+            }
+        }
+        internal void ApplyPolygonRule(bool insideOnly)
+        {
+            if (unloading || settings == null)
+                return;
+            settings.PolygonInsideOnly = insideOnly;
+            SaveSettings();
+            Log("Polygon rule " + (insideOnly ? "Inside" : "Touch"));
         }
         internal void ApplyHotkey(HotkeyBinding value)
         {
