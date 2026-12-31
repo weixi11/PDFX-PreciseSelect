@@ -107,7 +107,7 @@ namespace PreciseSelect
         public uint version
         {
             get {
-                return (1U << 16) | (0U << 8) | 3U;
+                return (1U << 16) | (0U << 8) | 4U;
             }
         }
         public void ImportAdditionalData(IAFS_Name a, IAFS_Name b) {}

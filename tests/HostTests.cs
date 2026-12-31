@@ -67,8 +67,8 @@ namespace PreciseSelect
                 updates = popup;
                 popup.Show();
                 Assert(popup.DisplayedMode == SelectionMode.Point, "dialog shows point mode by default");
-                popup.Display(new ReleaseInfo {tag_name="v1.0.3",body="已安装当前版本",assets=new[] {
-                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.3-x64.zip",size=53660}}});
+                popup.Display(new ReleaseInfo {tag_name="v1.0.4",body="已安装当前版本",assets=new[] {
+                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.4-x64.zip",size=53660}}});
                 Assert(!popup.CanInstall, "no downgrade");
                 Assert(popup.HotkeyButtonText == "Ctrl+Alt+R", "dialog shows default shortcut");
                 popup.BeginHotkeyCapture();
@@ -107,11 +107,11 @@ namespace PreciseSelect
                 popup.SelectMode(SelectionMode.Point);
                 Assert(CurrentMode == SelectionMode.Point && popup.DisplayedMode == SelectionMode.Point,
                     "point mode selected from dialog");
-                popup.Display(new ReleaseInfo {tag_name="v1.0.3",body="已安装当前版本",assets=new[] {
-                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.3-x64.zip",size=53660}}});
-                Assert(!popup.CanInstall, "current release is not newer");
-                popup.Display(new ReleaseInfo {tag_name="v1.0.4",body="测试版本说明",assets=new[] {
+                popup.Display(new ReleaseInfo {tag_name="v1.0.4",body="已安装当前版本",assets=new[] {
                     new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.4-x64.zip",size=53660}}});
+                Assert(!popup.CanInstall, "current release is not newer");
+                popup.Display(new ReleaseInfo {tag_name="v1.0.5",body="测试版本说明",assets=new[] {
+                    new ReleaseInfo.Asset {name=UpdatePackage.Id+"-v1.0.5-x64.zip",size=53660}}});
                 Assert(popup.CanInstall,"new release enables update");
                 using(var bmp=new System.Drawing.Bitmap(popup.Width,popup.Height))
                 {

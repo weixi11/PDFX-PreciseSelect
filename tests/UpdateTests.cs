@@ -59,17 +59,30 @@ internal static class UpdateTests
     }
     static void Main(string[] args)
     {
+        Console.OutputEncoding = Encoding.UTF8;
         if (args.Length == 1 && args[0] == "--live")
         {
-            var latest = UpdateService.Check();
-            Assert(!latest.Newer && latest.tag_name == "v" + UpdateService.VersionText, "published version");
-            string url = "https://github.com/" + UpdateService.Repo + "/releases/download/" + latest.tag_name +
-                         "/" + latest.Package;
-            byte[] archive = UpdateService.Request(url, UpdatePackage.Limit);
-            string sha = Encoding.UTF8.GetString(UpdateService.Request(url + ".sha256", 512));
-            UpdateService.Verify(latest, sha, archive);
-            Console.WriteLine(UpdateService.Repo + " " + latest.tag_name + " latest and archive OK");
-            return;
+            try
+            {
+                var latest = UpdateService.Check();
+                Assert(!latest.Newer && latest.tag_name == "v" + UpdateService.VersionText, "published version");
+                string url = "https://github.com/" + UpdateService.Repo + "/releases/download/" + latest.tag_name +
+                             "/" + latest.Package;
+                byte[] archive = UpdateService.Request(url, UpdatePackage.Limit);
+                string sha = Encoding.UTF8.GetString(UpdateService.Request(url + ".sha256", 512));
+                UpdateService.Verify(latest, sha, archive);
+                Console.WriteLine(UpdateService.Repo + " " + latest.tag_name + " latest and archive OK");
+                return;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("LIVE FAILED " + ex.GetType().FullName + ": " + ex.Message);
+                Console.Error.WriteLine(ex.StackTrace);
+                if (ex.InnerException != null)
+                    Console.Error.WriteLine("INNER " + ex.InnerException.GetType().FullName + ": " + ex.InnerException.Message);
+                Environment.ExitCode = 1;
+                return;
+            }
         }
         var names = UpdatePackage.Files;
         byte[] zip = Archive(names);

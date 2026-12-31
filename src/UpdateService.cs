@@ -45,18 +45,18 @@ internal sealed class ReleaseInfo
 
 internal static class UpdateService
 {
-    internal const string VersionText = "1.0.3";
+    internal const string VersionText = "1.0.4";
     internal const string Repo = "weixi11/PDFX-" + UpdatePackage.Id;
     internal const string Latest = "https://api.github.com/repos/" + Repo + "/releases/latest";
     internal const string Page = "https://github.com/" + Repo + "/releases/latest";
     internal static byte[] Request(string url, int limit)
     {
+        // 某些宿主或 .NET 运行时默认仍只启用 SSL3/TLS1.0；必须在创建请求前补上 TLS 1.2。
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         var req = (HttpWebRequest)WebRequest.Create(url);
         req.UserAgent = UpdatePackage.Id + "/" + VersionText;
         req.Timeout = 25000;
         req.ReadWriteTimeout = 25000;
-        if ((int)ServicePointManager.SecurityProtocol != 0)
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         req.MaximumAutomaticRedirections = 5;
         req.CachePolicy =
             new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
@@ -75,8 +75,8 @@ internal static class UpdateService
             {
                 if (res != null && res.StatusCode == HttpStatusCode.NotFound)
                     throw new IOException(url == Latest ? "尚无正式发布版本。"
-                                                        : "该版本缺少下载文件，请稍后再试。");
-                throw new IOException("连接 GitHub 失败，请稍后重试或打开发行页。");
+                                                        : "该版本缺少下载文件，请稍后再试。", ex);
+                throw new IOException("连接 GitHub 失败，请稍后重试或打开发行页。", ex);
             }
         }
     }
